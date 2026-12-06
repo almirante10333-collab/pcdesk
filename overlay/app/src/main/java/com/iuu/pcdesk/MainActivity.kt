@@ -14,10 +14,15 @@ import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.provider.Settings
+import android.os.SystemClock
 import android.view.Gravity
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
@@ -38,7 +43,6 @@ class MainActivity : Activity() {
             window.attributes.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         val root = FrameLayout(this)
         desk = DesktopView(this)
-        root.addView(desk, FrameLayout.LayoutParams(-1, -1))
         addr = EditText(this).apply {
             setSingleLine(); hint = "Digite o endereço ou pesquise"; textSize = 14f
             setTextColor(Color.BLACK); setHintTextColor(Color.GRAY); setBackgroundColor(Color.WHITE)
@@ -48,8 +52,16 @@ class MainActivity : Activity() {
         web = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
+            settings.allowFileAccess = true
             webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView?, url: String?) { if (url != null) addr.setText(url) }
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    if (url != null && url != "about:blank" && !url.startsWith("data:")) addr.setText(url)
+                }
+                override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+                    if (request != null && request.isForMainFrame) {
+                        view?.loadDataWithBaseURL(null, "<html><body style='font-family:sans-serif;padding:24px'><h3>Não foi possível abrir a página</h3><p>Confira a internet (Wi-Fi) e o endereço.</p></body></html>", "text/html", "utf-8", null)
+                    }
+                }
             }
         }
         pane = LinearLayout(this).apply {
@@ -58,6 +70,7 @@ class MainActivity : Activity() {
             addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
         }
         root.addView(pane, FrameLayout.LayoutParams(100, 100))
+        root.addView(desk, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
         hideBars()
         val need = arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE, Manifest.permission.ACCESS_FINE_LOCATION)
@@ -105,6 +118,19 @@ class MainActivity : Activity() {
         pane.visibility = if (vis) View.VISIBLE else View.GONE
         if (vis && web.url == null) web.loadUrl("https://www.google.com")
     }
+
+    fun webTouch(action: Int, x: Float, y: Float, down: Long) {
+        if (pane.visibility != View.VISIBLE) return
+        val lp = pane.layoutParams as FrameLayout.LayoutParams
+        val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x - lp.leftMargin, y - lp.topMargin, 0)
+        e.source = InputDevice.SOURCE_TOUCHSCREEN
+        pane.dispatchTouchEvent(e)
+        e.recycle()
+    }
+
+    fun webScroll(dx: Float, dy: Float) { web.scrollBy((-dx).toInt(), (-dy).toInt()) }
+
+    fun loadInBrowser(u: String) { web.loadUrl(u) }
 
     fun toast(s: String) { runOnUiThread { Toast.makeText(this, s, Toast.LENGTH_LONG).show() } }
 

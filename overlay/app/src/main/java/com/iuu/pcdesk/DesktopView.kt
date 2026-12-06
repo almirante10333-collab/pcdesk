@@ -1,7 +1,7 @@
 package com.iuu.pcdesk
 
 import android.content.Context
-import android.content.Intent
+import android.os.SystemClock
 import android.graphics.*
 import android.os.Environment
 import android.view.MotionEvent
@@ -11,7 +11,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
-import com.winlator.MainActivity as WinlatorMain
 
 @Suppress("DEPRECATION")
 class DesktopView(private val act: MainActivity) : View(act) {
@@ -53,6 +52,26 @@ class DesktopView(private val act: MainActivity) : View(act) {
     private var sens = prefs.getFloat("sens", 1.6f)
     private var wall = prefs.getInt("wall", 0)
     private val cache = HashMap<String, Bitmap?>()
+    private val clearP = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR) }
+    private var engineOk = false
+    private var installing = false
+    private var webDrag = false
+    private var webDown = 0L
+
+    init {
+        setLayerType(LAYER_TYPE_HARDWARE, null)
+        refreshEngine()
+    }
+
+    private fun refreshEngine() {
+        Thread { engineOk = EngineInstaller.isInstalled(act); postInvalidate() }.start()
+    }
+
+    private fun browserHit(x: Float, y: Float): Win? {
+        val w = winAt(x, y) ?: return null
+        val top = wins.lastOrNull { !it.min }
+        return if (w.type == "browser" && w === top && y >= w.y + titleH) w else null
+    }
     private val walls = arrayOf(
         intArrayOf(Color.parseColor("#0078D7"), Color.parseColor("#00B7C3")),
         intArrayOf(Color.parseColor("#1B1B3A"), Color.parseColor("#693668")),
@@ -110,6 +129,7 @@ class DesktopView(private val act: MainActivity) : View(act) {
             "exe", "msi", "bat", "cmd" -> "exe"
             "png", "jpg", "jpeg", "gif", "bmp", "webp" -> "img"
             "zip" -> "zip"
+            "html", "htm" -> "web"
             "mp3", "mp4", "wav", "ogg", "mkv", "avi", "3gp" -> "media"
             "txt", "pdf", "doc", "docx", "xls", "xlsx", "json", "md", "log" -> "doc"
             else -> "unk"
@@ -118,17 +138,17 @@ class DesktopView(private val act: MainActivity) : View(act) {
 
     private fun kindIcon(k: String) = when (k) {
         "folder" -> "folder"; "exe" -> "exe"; "img" -> "image"; "zip" -> "zip"
-        "media" -> "media"; "doc" -> "doc"; else -> "unknown"
+        "media" -> "media"; "doc" -> "doc"; "web" -> "edge"; else -> "unknown"
     }
 
     private fun typeIcon(t: String) = when (t) {
         "explorer", "files" -> "explorer"; "browser" -> "edge"; "wifi" -> "wifi"; "av" -> "shield"
-        "calc" -> "calc"; "settings", "res" -> "settings"; "img" -> "image"; "winlator" -> "start"; else -> "info"
+        "calc" -> "calc"; "settings", "res" -> "settings"; "img" -> "image"; "inst" -> "settings"; else -> "info"
     }
 
     private fun icons(): List<Icon> {
         val l = arrayListOf(
-            Icon("Arquivos", "explorer"), Icon("Winlator", "winlator"), Icon("Navegador", "browser"), Icon("Wi-Fi", "wifi"),
+            Icon("Arquivos", "explorer"), Icon("Navegador", "browser"), Icon("Wi-Fi", "wifi"),
             Icon("Antivírus", "av"), Icon("Calculadora", "calc"), Icon("Configurações", "settings")
         )
         for (s in (prefs.getStringSet("sc", emptySet()) ?: emptySet()).sorted()) {
@@ -198,12 +218,11 @@ class DesktopView(private val act: MainActivity) : View(act) {
     private fun launchIcon(ic: Icon) {
         when (ic.type) {
             "explorer" -> openExplorer(null)
-            "winlator" -> act.startActivity(Intent(act, WinlatorMain::class.java))
             "browser" -> openOnce("browser", "Navegador", 520f, 300f)
             "wifi" -> openOnce("wifi", "Wi-Fi", 320f, 260f).msg = act.wifiInfo().joinToString("\n")
             "av" -> openOnce("av", "Antivírus", 340f, 240f)
             "calc" -> openOnce("calc", "Calculadora", 260f, 300f)
-            "settings" -> openOnce("settings", "Configurações", 300f, 250f)
+            "settings" -> openOnce("settings", "Configurações", 300f, 300f)
             "file" -> {
                 val f = File(ic.path)
                 if (f.exists()) openFile(f, null) else msgWin("Atalho", "Arquivo não encontrado:\n" + ic.path)
@@ -247,6 +266,7 @@ class DesktopView(private val act: MainActivity) : View(act) {
             "exe" -> scanFile(f, true)
             "img" -> openImage(f)
             "zip" -> extractZip(f)
+            "web" -> { openOnce("browser", "Navegador", 520f, 300f); act.loadInBrowser("file://" + f.absolutePath) }
             else -> msgWin("Abrir arquivo", "Ainda não há programa para abrir arquivos .${f.extension}\n${f.name}")
         }
     }
@@ -369,6 +389,7 @@ class DesktopView(private val act: MainActivity) : View(act) {
                 l.add(Btn(RectF(x0 + 8 * d, y0 + 52 * d, x0 + cw - 8 * d, y0 + 88 * d), "Mouse mais rápido") { setSens(sens + 0.2f) })
                 l.add(Btn(RectF(x0 + 8 * d, y0 + 96 * d, x0 + cw - 8 * d, y0 + 132 * d), "Mouse mais lento") { setSens(sens - 0.2f) })
                 l.add(Btn(RectF(x0 + 8 * d, y0 + 140 * d, x0 + cw - 8 * d, y0 + 176 * d), "Consumo de recursos") { openOnce("res", "Recursos", 360f, 290f); calcEngineSize() })
+                l.add(Btn(RectF(x0 + 8 * d, y0 + 184 * d, x0 + cw - 8 * d, y0 + 220 * d), if (engineOk) "Motor Wine instalado (reinstalar)" else "Instalar motor Wine") { installEngine() })
             }
             "res" -> {
                 for (k in 0..2) {
@@ -382,6 +403,9 @@ class DesktopView(private val act: MainActivity) : View(act) {
                 l.add(Btn(RectF(x0 + 8 * d, by, x0 + cw - 8 * d, by + 30 * d), "Atualizar") { w.msg = act.wifiInfo().joinToString("\n") })
                 l.add(Btn(RectF(x0 + 8 * d, by + 34 * d, x0 + cw - 8 * d, by + 64 * d), "Trocar rede (Wi-Fi do Android)") { act.openWifiSettings() })
                 l.add(Btn(RectF(x0 + 8 * d, by + 68 * d, x0 + cw - 8 * d, by + 98 * d), "Abrir navegador") { openOnce("browser", "Navegador", 520f, 300f) })
+            }
+            "inst" -> {
+                if (!installing) l.add(Btn(RectF(x0 + 8 * d, w.y + w.h - 40 * d, x0 + cw - 8 * d, w.y + w.h - 8 * d), "OK") { wins.remove(w) })
             }
             "av" -> {
                 val r = w.av
@@ -451,7 +475,11 @@ class DesktopView(private val act: MainActivity) : View(act) {
         val w = winAt(x, y)
         if (w != null) {
             front(w)
-            if (y < w.y + titleH) {
+            if (browserHit(x, y) != null) {
+                val t = SystemClock.uptimeMillis()
+                act.webTouch(MotionEvent.ACTION_DOWN, x, y, t)
+                postDelayed({ act.webTouch(MotionEvent.ACTION_UP, x, y, t) }, 60)
+            } else if (y < w.y + titleH) {
                 val rel = x - (w.x + w.w)
                 when {
                     rel >= -40 * d -> wins.remove(w)
@@ -512,18 +540,23 @@ class DesktopView(private val act: MainActivity) : View(act) {
     private fun mouseDown() {
         val x = cx; val y = cy
         if (y >= height - tbH) return
+        if (browserHit(x, y) != null) { webDrag = true; webDown = SystemClock.uptimeMillis(); act.webTouch(MotionEvent.ACTION_DOWN, x, y, webDown); return }
         val w = winAt(x, y) ?: return
         front(w)
         if (y < w.y + titleH && x < w.x + w.w - 120 * d && !w.max) { dragWin = w; dox = x - w.x; doy = y - w.y }
     }
 
     private fun mouseMove() {
+        if (webDrag) { act.webTouch(MotionEvent.ACTION_MOVE, cx, cy, webDown); return }
         val w = dragWin ?: return
         w.x = cx - dox
         w.y = (cy - doy).coerceIn(0f, (height - tbH - titleH).coerceAtLeast(0f))
     }
 
-    private fun mouseUp() { dragWin = null }
+    private fun mouseUp() {
+        if (webDrag) { act.webTouch(MotionEvent.ACTION_UP, cx, cy, webDown); webDrag = false }
+        dragWin = null
+    }
 
     // ---------- toque = mouse relativo (touchpad) ----------
     override fun onTouchEvent(e: MotionEvent): Boolean {
@@ -541,9 +574,11 @@ class DesktopView(private val act: MainActivity) : View(act) {
             MotionEvent.ACTION_MOVE -> {
                 if (e.pointerCount >= 2) {
                     val ax = (e.getX(0) + e.getX(1)) / 2; val ay = (e.getY(0) + e.getY(1)) / 2
+                    val dx = ax - twoX
                     val dy = ay - twoY
-                    twoMoved += abs(ax - twoX) + abs(dy)
+                    twoMoved += abs(dx) + abs(dy)
                     twoX = ax; twoY = ay
+                    if (browserHit(cx, cy) != null) act.webScroll(dx, dy)
                     val w = winAt(cx, cy)
                     if (w != null && w.type == "files") {
                         val maxS = (w.files.size * rowH - (w.h - titleH - barH)).coerceAtLeast(0f)
@@ -626,7 +661,7 @@ class DesktopView(private val act: MainActivity) : View(act) {
         menu?.let { for (b in menuBtns(it)) drawBtn(c, b, 13f) }
         drawCursor(c)
         val bw = wins.lastOrNull { it.type == "browser" && !it.min }
-        val vis = bw != null && bw === top && !startOpen && menu == null
+        val vis = bw != null && bw === top
         val key = if (bw == null) "none" else "$vis ${bw.x} ${bw.y} ${bw.w} ${bw.h}"
         if (key != lastBr) {
             lastBr = key
@@ -670,9 +705,12 @@ class DesktopView(private val act: MainActivity) : View(act) {
             "files" -> drawFiles(c, w)
             "settings" -> {
                 for (b in btns(w)) drawBtn(c, b, 13f)
-                txt(c, "Velocidade do mouse: " + String.format(Locale.US, "%.1f", sens) + "x", w.x + 12 * d, w.y + titleH + 200 * d, 12f, Color.DKGRAY)
+                txt(c, "Velocidade do mouse: " + String.format(Locale.US, "%.1f", sens) + "x", w.x + 12 * d, w.y + titleH + 240 * d, 12f, Color.DKGRAY)
+                txt(c, "Motor Wine: " + (if (engineOk) "instalado" else "não instalado"), w.x + 12 * d, w.y + titleH + 258 * d, 12f, Color.DKGRAY)
             }
             "res" -> drawRes(c, w)
+            "browser" -> if (top) c.drawRect(w.x, w.y + titleH, w.x + w.w, w.y + w.h, clearP)
+            "inst" -> drawInst(c, w)
             "wifi" -> {
                 var y = w.y + titleH + 24 * d
                 for (l in wrap(w.msg, w.w - 24 * d, 13f)) { txt(c, l, w.x + 12 * d, y, 13f, Color.BLACK); y += 19 * d }
@@ -695,6 +733,36 @@ class DesktopView(private val act: MainActivity) : View(act) {
             }
         }
         c.restore()
+    }
+
+    private fun drawInst(c: Canvas, w: Win) {
+        var y = w.y + titleH + 24 * d
+        for (l in wrap(w.msg, w.w - 24 * d, 13f)) { txt(c, l, w.x + 12 * d, y, 13f, Color.BLACK); y += 19 * d }
+        val bx = w.x + 12 * d; val by = w.y + w.h - 86 * d; val bw = w.w - 24 * d
+        p.style = Paint.Style.FILL; p.color = 0xFFD0D0D0.toInt()
+        c.drawRect(bx, by, bx + bw, by + 16 * d, p)
+        p.color = 0xFF0078D7.toInt()
+        c.drawRect(bx, by, bx + bw * w.sel.coerceIn(0, 100) / 100f, by + 16 * d, p)
+        txt(c, w.sel.toString() + "%", w.x + w.w / 2, w.y + w.h - 52 * d, 13f, Color.DKGRAY, Paint.Align.CENTER)
+        for (b in btns(w)) drawBtn(c, b, 13f)
+    }
+
+    private fun installEngine() {
+        if (installing) return
+        installing = true
+        act.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val w = open("inst", "Motor Wine", 340f, 190f)
+        w.msg = "Preparando..."; w.sel = 0
+        EngineInstaller.install(act,
+            { p, t -> w.sel = p; w.msg = t; invalidate() },
+            { ok, m ->
+                installing = false
+                act.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                if (ok) { w.sel = 100; w.msg = "Pronto! O motor Wine está instalado. Já dá para abrir programas .exe." }
+                else w.msg = m
+                refreshEngine()
+                invalidate()
+            })
     }
 
     private fun drawRes(c: Canvas, w: Win) {

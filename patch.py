@@ -56,6 +56,18 @@ s = s.replace("<application", '<application\n        android:usesCleartextTraffi
 assert "com.iuu.pcdesk.MainActivity" in s
 wr(p, s)
 
+# 5) Botoes de jogo dentro da janela do jogo
+p = os.path.join(wl, "app", "src", "main", "java", "com", "winlator", "XServerDisplayActivity.java")
+s = rd(p)
+for a, b in (("private void showInputControls(", "public void showInputControls("),
+             ("private void hideInputControls(", "public void hideInputControls(")):
+    assert a in s, "nao achei: " + a
+    s = s.replace(a, b)
+hook = "rootView.addView(inputControlsView);"
+assert s.count(hook) == 1, "nao achei o ponto onde os controles sao adicionados"
+s = s.replace(hook, hook + "\n        com.iuu.pcdesk.GameControls.attach(this, rootView, inputControlsView, inputControlsManager);")
+wr(p, s)
+
 # 4) Copia os arquivos do PCDesk por cima
 n = 0
 for root, _, files in os.walk(ov):
