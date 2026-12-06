@@ -7,15 +7,31 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: pcdesk
+      - uses: actions/checkout@v4
+        with:
+          repository: brunodev85/winlator-app
+          path: winlator
+          lfs: true
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
+      - name: SDK (NDK e CMake)
+        run: |
+          SM=$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager
+          yes | $SM --licenses > /dev/null || true
+          $SM "ndk;24.0.8215888" "cmake;3.22.1" "platforms;android-35" "build-tools;35.0.0"
+      - name: Juntar PCDesk no Winlator
+        run: python3 pcdesk/patch.py winlator pcdesk/overlay
       - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: 8.7
-      - run: gradle assembleDebug --no-daemon
+      - name: Compilar
+        working-directory: winlator
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: PCDesk-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: winlator/app/build/outputs/apk/debug/*.apk
