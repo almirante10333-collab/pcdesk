@@ -9,7 +9,10 @@ import java.io.File
 /** Abre um .exe com o motor (Wine + Box64) que vai dentro deste app. */
 object ExeRunner {
     /** Devolve um aviso para mostrar na tela, ou "" se o programa foi aberto. */
-    fun run(act: Activity, f: File, cpuCount: Int, cores: Int): String {
+    fun run(act: Activity, f: File, cpuCount: Int, cores: Int): String =
+        try { launch(act, f, cpuCount, cores) } catch (e: Exception) { "Não foi possível abrir " + f.name + ":\n" + e.message }
+
+    private fun launch(act: Activity, f: File, cpuCount: Int, cores: Int): String {
         if (!EngineInstaller.isInstalled(act))
             return "O motor Wine ainda não está instalado.\nAbra Configurações e toque em Instalar motor Wine."
         val c = ContainerManager(act).getContainers()[0]

@@ -26,6 +26,11 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.view.KeyEvent
+import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.Toast
@@ -36,6 +41,8 @@ class MainActivity : Activity() {
     private lateinit var pane: LinearLayout
     private lateinit var web: WebView
     private lateinit var addr: EditText
+    private lateinit var kbd: EditText
+    private var kbWatcher: TextWatcher? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -71,6 +78,11 @@ class MainActivity : Activity() {
         }
         root.addView(pane, FrameLayout.LayoutParams(100, 100))
         root.addView(desk, FrameLayout.LayoutParams(-1, -1))
+        kbd = EditText(this).apply {
+            alpha = 0.01f; setBackgroundColor(Color.TRANSPARENT); setTextColor(Color.TRANSPARENT)
+            isCursorVisible = false
+        }
+        root.addView(kbd, FrameLayout.LayoutParams(8, 8, Gravity.TOP or Gravity.START))
         setContentView(root)
         hideBars()
         val need = arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE, Manifest.permission.ACCESS_FINE_LOCATION)
@@ -131,6 +143,42 @@ class MainActivity : Activity() {
     fun webScroll(dx: Float, dy: Float) { web.scrollBy((-dx).toInt(), (-dy).toInt()) }
 
     fun loadInBrowser(u: String) { web.loadUrl(u) }
+
+    /** Abre o teclado do Android e manda o texto digitado para o PC Desk. */
+    fun openKeyboard(text: String, password: Boolean, multiline: Boolean, onChange: (String) -> Unit, onEnter: () -> Unit) {
+        kbWatcher?.let { kbd.removeTextChangedListener(it) }
+        kbd.inputType = if (password) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        else if (multiline) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        kbd.imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        kbd.setText(text)
+        kbd.setSelection(kbd.text.length)
+        val w = object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
+            override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) { onChange(s?.toString() ?: "") }
+        }
+        kbWatcher = w
+        kbd.addTextChangedListener(w)
+        kbd.setOnEditorActionListener { _, _, _ -> onEnter(); true }
+        kbd.setOnKeyListener { _, code, ev ->
+            if (code == KeyEvent.KEYCODE_ENTER && ev.action == KeyEvent.ACTION_DOWN && !multiline) { onEnter(); true } else false
+        }
+        kbd.requestFocus()
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(kbd, InputMethodManager.SHOW_FORCED)
+    }
+
+    fun closeKeyboard() {
+        kbd.clearFocus()
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(kbd.windowToken, 0)
+    }
+
+    fun ramFree(): Long {
+        val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val mi = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(mi)
+        return mi.availMem
+    }
 
     fun toast(s: String) { runOnUiThread { Toast.makeText(this, s, Toast.LENGTH_LONG).show() } }
 

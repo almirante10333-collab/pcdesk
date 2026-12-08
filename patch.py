@@ -65,7 +65,22 @@ for a, b in (("private void showInputControls(", "public void showInputControls(
     s = s.replace(a, b)
 hook = "rootView.addView(inputControlsView);"
 assert s.count(hook) == 1, "nao achei o ponto onde os controles sao adicionados"
-s = s.replace(hook, hook + "\n        com.iuu.pcdesk.GameControls.attach(this, rootView, inputControlsView, inputControlsManager);")
+s = s.replace(hook, hook + "\n        com.iuu.pcdesk.GameControls.attach(this, rootView, inputControlsView, inputControlsManager, xServerView, touchpadView);")
+wr(p, s)
+
+# 6) fechar o jogo pela barra do PC Desk
+p = os.path.join(wl, "app", "src", "main", "java", "com", "winlator", "XServerDisplayActivity.java")
+s = rd(p)
+assert "private void exit()" in s, "nao achei exit()"
+s = s.replace("private void exit()", "public void exit()")
+wr(p, s)
+
+# 7) janela do jogo: forca as janelas do jogo a ocupar a moldura (nao encolhem nem tremem)
+p = os.path.join(wl, "app", "src", "main", "java", "com", "winlator", "XServerDisplayActivity.java")
+s = rd(p)
+old = 'renderer.setForceWindowsFullscreen(shortcut != null && shortcut.getExtra("forceFullscreen", "0").equals("1"));'
+assert s.count(old) == 1, "nao achei setForceWindowsFullscreen"
+s = s.replace(old, "renderer.setForceWindowsFullscreen(true);")
 wr(p, s)
 
 # 4) Copia os arquivos do PCDesk por cima
